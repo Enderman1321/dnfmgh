@@ -1,0 +1,39 @@
+name: build
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Repo check (czy src jest na miejscu)
+        run: |
+          echo "--- pliki w repo ---"
+          find . -type f -not -path './.git/*' | sort
+          N=$(find src/main/java -name '*.java' 2>/dev/null | wc -l)
+          echo "Plikow .java w src/main/java: $N"
+          if [ "$N" -eq 0 ]; then
+            echo "::error::Brak src/main/java w repo. Wrzuc caly folder src (z podfolderami) do glownego katalogu repo."
+            exit 1
+          fi
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.12
+      - name: Build
+        run: gradle build --no-daemon --stacktrace --console=plain
+      - name: Show and verify jar contents
+        run: |
+          ls -la build/libs
+          JAR=$(ls build/libs/*.jar | grep -v -- '-sources' | grep -v -- '-dev' | head -n1)
+          echo "Jar: $JAR"
+          unzip -l "$JAR"
+          unzip -l "$JAR" | grep -q 'pl/visualsy/plus/VisualsyPlus.class' || { echo "::error::Jar nie zawiera klas moda"; exit 1; }
+          echo "JAR_PATH=$JAR" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: visualsy-plus
+          path: ${{ env.JAR_PATH }}
+          if-no-files-found: error
